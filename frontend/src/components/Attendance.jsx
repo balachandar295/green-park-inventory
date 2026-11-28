@@ -859,10 +859,11 @@ const Attendance = () => {
                         )}
                         <button
                           onClick={() => handleOpenEditModal(staff, record)}
-                          className="p-1.5 rounded-lg text-gray-500 hover:text-emerald-700 hover:bg-emerald-50"
-                          title="Modify record"
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-[11px] font-bold flex items-center gap-1"
+                          title="Edit time & attendance"
                         >
-                          <Edit3 size={15} />
+                          <Edit3 size={13} />
+                          <span>Edit</span>
                         </button>
                         {hasRecord && (
                           <button
@@ -967,10 +968,18 @@ const Attendance = () => {
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100 text-[11px] text-gray-500">
-                        <span className="flex items-center gap-1">
-                          <Clock size={12} className="text-gray-400" />
-                          {currentIn || currentOut ? `${currentIn || '--:--'} → ${currentOut || '--:--'}` : currentShift}
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditModal(staff, record)}
+                          className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-gray-50 hover:bg-emerald-50 text-gray-700 hover:text-emerald-700 border border-gray-200 hover:border-emerald-200 transition-colors"
+                          title="Click to change In / Out time"
+                        >
+                          <Clock size={12} className="text-emerald-600" />
+                          <span>
+                            {currentIn || currentOut ? `${currentIn || '--:--'} → ${currentOut || '--:--'}` : currentShift}
+                          </span>
+                          <Edit3 size={11} className="text-emerald-600 ml-0.5" />
+                        </button>
                         <span className="font-mono font-bold text-gray-700">
                           {currentHours > 0 ? `${currentHours} hrs` : '0 hrs'}
                         </span>
@@ -1151,26 +1160,32 @@ const Attendance = () => {
                                   type="time"
                                   value={currentIn}
                                   onChange={(e) => handleInlineChange(staff.empId, 'checkIn', e.target.value)}
-                                  className="bg-white border border-gray-200 rounded px-1.5 py-0.5 text-xs w-20"
+                                  className="bg-white border border-gray-200 rounded px-1.5 py-0.5 text-xs w-28"
                                 />
                                 <span className="text-gray-400">-</span>
                                 <input
                                   type="time"
                                   value={currentOut}
                                   onChange={(e) => handleInlineChange(staff.empId, 'checkOut', e.target.value)}
-                                  className="bg-white border border-gray-200 rounded px-1.5 py-0.5 text-xs w-20"
+                                  className="bg-white border border-gray-200 rounded px-1.5 py-0.5 text-xs w-28"
                                 />
                               </div>
                             ) : (
-                              <div className="text-gray-700 font-mono text-[11px] whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditModal(staff, record)}
+                                className="group flex items-center gap-1.5 text-gray-700 hover:text-emerald-700 font-mono text-[11px] whitespace-nowrap px-2 py-1 rounded-lg hover:bg-emerald-50 border border-transparent hover:border-emerald-200 transition-all"
+                                title="Click to change Check-In / Check-Out time"
+                              >
                                 {currentIn || currentOut ? (
                                   <span>
                                     {currentIn || '--:--'} → {currentOut || '--:--'}
                                   </span>
                                 ) : (
-                                  <span className="text-gray-400 italic">Not clocked</span>
+                                  <span className="text-gray-400 italic group-hover:text-emerald-700">Set time</span>
                                 )}
-                              </div>
+                                <Edit3 size={11} className="text-emerald-600 opacity-70 group-hover:opacity-100" />
+                              </button>
                             )}
                           </td>
 
@@ -1222,10 +1237,11 @@ const Attendance = () => {
                               {/* Full Edit Modal */}
                               <button
                                 onClick={() => handleOpenEditModal(staff, record)}
-                                className="p-1.5 rounded-lg text-gray-500 hover:text-emerald-700 hover:bg-emerald-50 transition-colors"
-                                title="Modify / Edit record"
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-[11px] font-bold flex items-center gap-1 transition-colors"
+                                title="Edit time, shift & attendance"
                               >
-                                <Edit3 size={14} />
+                                <Edit3 size={13} />
+                                <span>Edit</span>
                               </button>
 
                               {/* Delete Record (If exists) */}
