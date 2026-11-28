@@ -612,6 +612,15 @@ const Attendance = () => {
                 <span>Mark All Absent</span>
               </button>
 
+              {/* Add New Employee */}
+              <button
+                onClick={() => handleOpenStaffModal(null)}
+                className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#1E824C] to-[#166534] hover:from-[#166534] hover:to-[#14532D] text-white text-xs font-black transition-all flex items-center gap-1.5 shadow-md ring-2 ring-emerald-400/30"
+              >
+                <Users size={15} />
+                <span>+ Add Employee</span>
+              </button>
+
               {/* Add New Record */}
               <button
                 onClick={() => {
@@ -798,7 +807,7 @@ const Attendance = () => {
             <div className="flex items-center gap-2 font-semibold">
               <UserCheck size={15} className="text-emerald-700 flex-shrink-0" />
               <span>
-                Click <strong>Present</strong> or <strong>Absent</strong> on any staff row to mark instantly, or toggle <strong>Edit Mode</strong> to change shifts, clock times, and notes.
+                Click <strong>+ Add Employee</strong> to add staff, then click <strong>Present</strong> or <strong>Absent</strong> to mark instantly, or toggle <strong>Edit Mode</strong> to change shifts, clock times, and notes.
               </span>
             </div>
             <span className="text-[11px] font-bold text-emerald-700">
