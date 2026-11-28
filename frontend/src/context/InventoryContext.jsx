@@ -169,6 +169,57 @@ export const InventoryProvider = ({ children }) => {
     localStorage.setItem('gpr_settings', JSON.stringify(settings));
   }, [settings]);
 
+  // Real-time cross-tab sync via storage events
+  useEffect(() => {
+    const handleStorageSync = (e) => {
+      if (!e.key || e.newValue === null) return;
+      try {
+        const parsed = JSON.parse(e.newValue);
+        switch (e.key) {
+          case 'gpr_inventory_items':
+            setItems(parsed);
+            break;
+          case 'gpr_categories':
+            setCategories(parsed);
+            break;
+          case 'gpr_units':
+            setUnits(parsed);
+            break;
+          case 'gpr_suppliers':
+            setSuppliers(parsed);
+            break;
+          case 'gpr_stock_in':
+            setStockInRecords(parsed);
+            break;
+          case 'gpr_stock_out':
+            setStockOutRecords(parsed);
+            break;
+          case 'gpr_transactions':
+            setTransactions(parsed);
+            break;
+          case 'gpr_notifications':
+            setNotifications(parsed);
+            break;
+          case 'gpr_settings':
+            setSettings(parsed);
+            break;
+          case 'gpr_staff_list':
+            setStaffList(parsed);
+            break;
+          case 'gpr_attendance':
+            setAttendanceRecords(parsed);
+            break;
+          default:
+            break;
+        }
+      } catch {
+        // Ignore malformed storage payload
+      }
+    };
+    window.addEventListener('storage', handleStorageSync);
+    return () => window.removeEventListener('storage', handleStorageSync);
+  }, []);
+
   // Helper to determine status
   const calculateStatus = (qty, minStock) => {
     const q = Number(qty);

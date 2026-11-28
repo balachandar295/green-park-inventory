@@ -13,11 +13,12 @@ import {
   ChevronLeft,
   ChevronRight,
   CalendarCheck,
-  Clock
+  Clock,
+  Lock
 } from 'lucide-react';
 import { useInventory } from '../context/InventoryContext';
 
-const Header = ({ activeTab, setActiveTab, onOpenMobileMenu, onOpenStockIn, onOpenStockOut }) => {
+const Header = ({ activeTab, setActiveTab, onOpenMobileMenu, onOpenStockIn, onOpenStockOut, onLockApp }) => {
   const {
     items,
     notifications,
@@ -354,6 +355,17 @@ const Header = ({ activeTab, setActiveTab, onOpenMobileMenu, onOpenStockIn, onOp
             <ArrowUpFromLine size={14} />
             <span className="hidden lg:inline">Record Usage</span>
           </button>
+
+          {/* Lock App Button */}
+          {onLockApp && (
+            <button
+              onClick={onLockApp}
+              className="p-2 rounded-xl text-emerald-700 hover:text-emerald-900 bg-emerald-50/80 hover:bg-emerald-100 border border-emerald-200/80 transition-colors"
+              title="Lock Screen (Security PIN)"
+            >
+              <Lock size={17} />
+            </button>
+          )}
 
           {/* Notifications Bell */}
           <div className="relative" ref={notifRef}>

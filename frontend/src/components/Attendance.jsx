@@ -285,11 +285,30 @@ const Attendance = () => {
         const currentStatus = record ? record.status : 'Not Marked';
         const matchesStatus = statusFilter === 'All' || currentStatus === statusFilter;
         const matchesSearch =
+          !searchQuery.trim() ||
           staff.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
           staff.empId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          staff.role.toLowerCase().includes(searchQuery.toLowerCase());
+          (staff.role || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (staff.department || '').toLowerCase().includes(searchQuery.toLowerCase());
         return matchesDept && matchesStatus && matchesSearch;
       });
+  }, [staffList, dailyRecordsMap, deptFilter, statusFilter, searchQuery]);
+
+  // Filtered Staff Roster for Tab 3 (respects Search, Dept, and Status filters)
+  const filteredStaffRoster = useMemo(() => {
+    return staffList.filter((staff) => {
+      const matchesDept = deptFilter === 'All' || staff.department === deptFilter;
+      const record = dailyRecordsMap[staff.empId];
+      const currentStatus = record ? record.status : 'Not Marked';
+      const matchesStatus = statusFilter === 'All' || currentStatus === statusFilter;
+      const matchesSearch =
+        !searchQuery.trim() ||
+        staff.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        staff.empId.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (staff.role || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (staff.department || '').toLowerCase().includes(searchQuery.toLowerCase());
+      return matchesDept && matchesStatus && matchesSearch;
+    });
   }, [staffList, dailyRecordsMap, deptFilter, statusFilter, searchQuery]);
 
   // KPI Statistics for the selected date
@@ -598,9 +617,15 @@ const Attendance = () => {
 
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/80 text-[#1E824C] text-xs font-bold border border-emerald-200/80 shadow-sm mb-2">
-              <Sparkles size={13} />
-              <span>Smart Shift & Attendance System</span>
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/80 text-[#1E824C] text-xs font-bold border border-emerald-200/80 shadow-sm">
+                <Sparkles size={13} />
+                <span>Smart Shift & Attendance System</span>
+              </div>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100/90 text-emerald-800 text-[11px] font-bold border border-emerald-300/70">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span>Live Real-Time Sync</span>
+              </div>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[#14532D]">
               Staff Attendance & Time Clock
@@ -1536,9 +1561,14 @@ const Attendance = () => {
       {/* ================= TAB 3: STAFF ROSTER & PROFILES ================= */}
       {activeTab === 'staff' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="font-bold text-gray-900 text-base">Restaurant Employee Roster</h3>
+              <h3 className="font-bold text-gray-900 text-base">
+                Restaurant Employee Roster
+                <span className="ml-2 text-xs font-bold text-[#1E824C] bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                  Showing {filteredStaffRoster.length} of {staffList.length}
+                </span>
+              </h3>
               <p className="text-xs text-gray-500 mt-0.5">Manage active kitchen, store, and service personnel</p>
             </div>
             <button
@@ -1550,8 +1580,9 @@ const Attendance = () => {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {staffList.map((staff) => (
+          {filteredStaffRoster.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              {filteredStaffRoster.map((staff) => (
               <div
                 key={staff.id}
                 className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
@@ -1614,8 +1645,33 @@ const Attendance = () => {
                   </button>
                 </div>
               </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <div className="bg-white rounded-2xl p-10 text-center text-gray-400 border border-gray-100 shadow-sm">
+              <Users size={34} className="mx-auto mb-2 text-gray-300" />
+              <p className="font-semibold text-sm text-gray-600">
+                {staffList.length === 0 ? 'No employees added yet' : 'No employees match the selected filters'}
+              </p>
+              <p className="text-xs text-gray-400 mt-1">
+                {staffList.length === 0
+                  ? 'Click "Add Employee" to add your restaurant staff.'
+                  : 'Try changing the department, status, or search filter.'}
+              </p>
+              {staffList.length > 0 && (
+                <button
+                  onClick={() => {
+                    setDeptFilter('All');
+                    setStatusFilter('All');
+                    setSearchQuery('');
+                  }}
+                  className="mt-3 px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw size={13} /> Reset Filters
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
