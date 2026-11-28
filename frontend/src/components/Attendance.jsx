@@ -42,6 +42,104 @@ const SHIFTS = [
 
 const DEPARTMENTS = ['All', 'Kitchen', 'Store', 'Service', 'Cleaning', 'Management'];
 
+const HOURS_12 = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'];
+const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+
+const parseTime24 = (time24) => {
+  if (!time24 || !time24.includes(':')) {
+    return { hour12: '09', minute: '00', period: 'AM' };
+  }
+  const [hStr, mStr] = time24.split(':');
+  const h = Number(hStr);
+  const minute = String(Number(mStr) || 0).padStart(2, '0');
+  const period = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return {
+    hour12: String(h12).padStart(2, '0'),
+    minute,
+    period
+  };
+};
+
+const toTime24 = (hour12, minute, period) => {
+  let h = Number(hour12);
+  if (period === 'AM') {
+    if (h === 12) h = 0;
+  } else {
+    if (h !== 12) h += 12;
+  }
+  return `${String(h).padStart(2, '0')}:${String(Number(minute) || 0).padStart(2, '0')}`;
+};
+
+const formatTime12h = (time24) => {
+  if (!time24 || !time24.includes(':')) return '';
+  const { hour12, minute, period } = parseTime24(time24);
+  return `${hour12}:${minute} ${period}`;
+};
+
+const TimePicker12h = ({ value, onChange, compact = false }) => {
+  const { hour12, minute, period } = parseTime24(value);
+
+  const handleUpdate = (newH, newM, newP) => {
+    onChange(toTime24(newH, newM, newP));
+  };
+
+  return (
+    <div
+      className={`flex items-center gap-1 ${
+        compact
+          ? 'bg-white border border-gray-200 rounded-lg px-1.5 py-1'
+          : 'bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-1.5 justify-between'
+      }`}
+    >
+      <div className="flex items-center gap-0.5">
+        <select
+          value={hour12}
+          onChange={(e) => handleUpdate(e.target.value, minute, period)}
+          className="bg-transparent font-mono font-bold text-gray-800 text-xs focus:outline-none cursor-pointer"
+          aria-label="Hour"
+        >
+          {HOURS_12.map((h) => (
+            <option key={h} value={h}>
+              {h}
+            </option>
+          ))}
+        </select>
+        <span className="font-bold text-gray-400 text-xs">:</span>
+        <select
+          value={minute}
+          onChange={(e) => handleUpdate(hour12, e.target.value, period)}
+          className="bg-transparent font-mono font-bold text-gray-800 text-xs focus:outline-none cursor-pointer"
+          aria-label="Minute"
+        >
+          {MINUTES_60.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="flex items-center bg-gray-200/70 rounded-lg p-0.5 gap-0.5">
+        {['AM', 'PM'].map((p) => (
+          <button
+            key={p}
+            type="button"
+            onClick={() => handleUpdate(hour12, minute, p)}
+            className={`px-2 py-0.5 rounded-md text-[10px] font-black transition-all ${
+              period === p
+                ? 'bg-[#1E824C] text-white shadow-sm'
+                : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            {p}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 const STATUS_CONFIG = {
   Present: {
     bg: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -944,19 +1042,23 @@ const Attendance = () => {
                             <option key={s} value={s}>{s}</option>
                           ))}
                         </select>
-                        <div className="grid grid-cols-2 gap-2">
-                          <input
-                            type="time"
-                            value={currentIn}
-                            onChange={(e) => handleInlineChange(staff.empId, 'checkIn', e.target.value)}
-                            className="bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 text-xs"
-                          />
-                          <input
-                            type="time"
-                            value={currentOut}
-                            onChange={(e) => handleInlineChange(staff.empId, 'checkOut', e.target.value)}
-                            className="bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 text-xs"
-                          />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <span className="text-[10px] font-bold text-gray-500 block mb-0.5">Check In</span>
+                            <TimePicker12h
+                              compact
+                              value={currentIn}
+                              onChange={(val) => handleInlineChange(staff.empId, 'checkIn', val)}
+                            />
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-bold text-gray-500 block mb-0.5">Check Out</span>
+                            <TimePicker12h
+                              compact
+                              value={currentOut}
+                              onChange={(val) => handleInlineChange(staff.empId, 'checkOut', val)}
+                            />
+                          </div>
                         </div>
                         <input
                           type="text"
@@ -976,7 +1078,9 @@ const Attendance = () => {
                         >
                           <Clock size={12} className="text-emerald-600" />
                           <span>
-                            {currentIn || currentOut ? `${currentIn || '--:--'} → ${currentOut || '--:--'}` : currentShift}
+                            {currentIn || currentOut
+                              ? `${formatTime12h(currentIn) || '--:--'} → ${formatTime12h(currentOut) || '--:--'}`
+                              : currentShift}
                           </span>
                           <Edit3 size={11} className="text-emerald-600 ml-0.5" />
                         </button>
@@ -1155,19 +1259,16 @@ const Attendance = () => {
                           {/* In / Out Time */}
                           <td className="py-3.5 px-3">
                             {isEditMode ? (
-                              <div className="flex items-center gap-1">
-                                <input
-                                  type="time"
+                              <div className="flex flex-col gap-1">
+                                <TimePicker12h
+                                  compact
                                   value={currentIn}
-                                  onChange={(e) => handleInlineChange(staff.empId, 'checkIn', e.target.value)}
-                                  className="bg-white border border-gray-200 rounded px-1.5 py-0.5 text-xs w-28"
+                                  onChange={(val) => handleInlineChange(staff.empId, 'checkIn', val)}
                                 />
-                                <span className="text-gray-400">-</span>
-                                <input
-                                  type="time"
+                                <TimePicker12h
+                                  compact
                                   value={currentOut}
-                                  onChange={(e) => handleInlineChange(staff.empId, 'checkOut', e.target.value)}
-                                  className="bg-white border border-gray-200 rounded px-1.5 py-0.5 text-xs w-28"
+                                  onChange={(val) => handleInlineChange(staff.empId, 'checkOut', val)}
                                 />
                               </div>
                             ) : (
@@ -1179,7 +1280,7 @@ const Attendance = () => {
                               >
                                 {currentIn || currentOut ? (
                                   <span>
-                                    {currentIn || '--:--'} → {currentOut || '--:--'}
+                                    {formatTime12h(currentIn) || '--:--'} → {formatTime12h(currentOut) || '--:--'}
                                   </span>
                                 ) : (
                                   <span className="text-gray-400 italic group-hover:text-emerald-700">Set time</span>
@@ -1345,8 +1446,10 @@ const Attendance = () => {
                           </span>
                         </td>
                         <td className="py-3 px-3 text-gray-600 text-[11px]">{r.shift}</td>
-                        <td className="py-3 px-3 font-mono text-[11px]">
-                          {r.checkIn || r.checkOut ? `${r.checkIn} - ${r.checkOut}` : '-'}
+                        <td className="py-3 px-3 font-mono text-[11px] whitespace-nowrap">
+                          {r.checkIn || r.checkOut
+                            ? `${formatTime12h(r.checkIn) || '--:--'} - ${formatTime12h(r.checkOut) || '--:--'}`
+                            : '-'}
                         </td>
                         <td className="py-3 px-3 font-mono font-bold text-gray-800">
                           {r.workingHours} hrs
@@ -1581,14 +1684,12 @@ const Attendance = () => {
               </div>
 
               {/* In / Out times */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Check In Time</label>
-                  <input
-                    type="time"
+                  <label className="font-bold text-gray-700 block mb-1">Check In Time (AM / PM)</label>
+                  <TimePicker12h
                     value={recordForm.checkIn}
-                    onChange={(e) => {
-                      const inVal = e.target.value;
+                    onChange={(inVal) => {
                       const hrs = calculateHours(inVal, recordForm.checkOut);
                       setRecordForm((prev) => ({
                         ...prev,
@@ -1596,17 +1697,14 @@ const Attendance = () => {
                         workingHours: hrs
                       }));
                     }}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Check Out Time</label>
-                  <input
-                    type="time"
+                  <label className="font-bold text-gray-700 block mb-1">Check Out Time (AM / PM)</label>
+                  <TimePicker12h
                     value={recordForm.checkOut}
-                    onChange={(e) => {
-                      const outVal = e.target.value;
+                    onChange={(outVal) => {
                       const hrs = calculateHours(recordForm.checkIn, outVal);
                       setRecordForm((prev) => ({
                         ...prev,
@@ -1614,7 +1712,6 @@ const Attendance = () => {
                         workingHours: hrs
                       }));
                     }}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   />
                 </div>
               </div>
