@@ -28,14 +28,20 @@ const DATA_STORAGE_KEYS = [
   'gpr_users',
   'gpr_staff_list',
   'gpr_attendance',
-  'gpr_scan_history'
+  'gpr_scan_history',
+  'gpr_categories',
+  'gpr_units',
+  'gpr_settings'
 ];
 
 export const InventoryProvider = ({ children }) => {
-  // One-time cleanup so browsers that cached previous demo data start fresh
-  if (typeof window !== 'undefined' && !localStorage.getItem('gpr_fresh_start_v1')) {
+  // Force clear ALL cached data so the app starts completely fresh.
+  // Bump the version key (v2) to re-trigger on browsers that already ran v1.
+  if (typeof window !== 'undefined' && !localStorage.getItem('gpr_fresh_start_v2')) {
     DATA_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
-    localStorage.setItem('gpr_fresh_start_v1', 'true');
+    // Also remove any old version flags
+    localStorage.removeItem('gpr_fresh_start_v1');
+    localStorage.setItem('gpr_fresh_start_v2', 'true');
   }
 
   // Load from localStorage or use clean empty initial state
