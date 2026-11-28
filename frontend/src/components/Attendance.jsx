@@ -320,13 +320,20 @@ const Attendance = () => {
   }, [staffList, attendanceRecords, selectedDate]);
 
   // ---------------- TIME / WORKING HOURS HELPER ----------------
-  const calculateHours = (inTime, outTime) => {
-    if (!inTime || !outTime) return 0;
-    const [inH, inM] = inTime.split(':').map(Number);
-    const [outH, outM] = outTime.split(':').map(Number);
+  const calculateDiffMinutes = (startTime, endTime) => {
+    if (!startTime || !endTime) return 0;
+    const [inH, inM] = startTime.split(':').map(Number);
+    const [outH, outM] = endTime.split(':').map(Number);
     let diffMinutes = outH * 60 + outM - (inH * 60 + inM);
     if (diffMinutes < 0) diffMinutes += 24 * 60; // Crosses midnight
-    return Number((diffMinutes / 60).toFixed(1));
+    return diffMinutes;
+  };
+
+  const calculateHours = (inTime, outTime, breakMins = 0) => {
+    if (!inTime || !outTime) return 0;
+    const diffMinutes = calculateDiffMinutes(inTime, outTime);
+    const netMinutes = Math.max(0, diffMinutes - (Number(breakMins) || 0));
+    return Number((netMinutes / 60).toFixed(1));
   };
 
   // ---------------- ACTION HANDLERS ----------------
@@ -439,7 +446,12 @@ const Attendance = () => {
   // Open Edit Modal for a specific record
   const handleOpenEditModal = (staff, record) => {
     if (record) {
-      setRecordForm({ ...record });
+      setRecordForm({
+        breakMinutes: 0,
+        breakStart: '',
+        breakEnd: '',
+        ...record
+      });
     } else {
       setRecordForm({
         id: null,
@@ -451,6 +463,9 @@ const Attendance = () => {
         shift: staff.defaultShift || 'General (09:00 - 18:00)',
         checkIn: '09:00',
         checkOut: '18:00',
+        breakMinutes: 0,
+        breakStart: '',
+        breakEnd: '',
         workingHours: 9.0,
         overtimeHours: 0.0,
         notes: ''
@@ -535,8 +550,9 @@ const Attendance = () => {
       Department: r.department,
       Status: r.status,
       Shift: r.shift,
-      'Check In': r.checkIn || '-',
-      'Check Out': r.checkOut || '-',
+      'Check In': formatTime12h(r.checkIn) || '-',
+      'Check Out': formatTime12h(r.checkOut) || '-',
+      'Break (Mins)': r.breakMinutes || 0,
       'Working Hours': r.workingHours,
       'Overtime (OT)': r.overtimeHours,
       Notes: r.notes || ''
@@ -732,6 +748,9 @@ const Attendance = () => {
                     shift: 'General (09:00 - 18:00)',
                     checkIn: '09:00',
                     checkOut: '18:00',
+                    breakMinutes: 0,
+                    breakStart: '',
+                    breakEnd: '',
                     workingHours: 9.0,
                     overtimeHours: 0.0,
                     notes: ''
@@ -1086,6 +1105,11 @@ const Attendance = () => {
                         </button>
                         <span className="font-mono font-bold text-gray-700">
                           {currentHours > 0 ? `${currentHours} hrs` : '0 hrs'}
+                          {record?.breakMinutes > 0 && (
+                            <span className="ml-1.5 text-[10px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">
+                              Break: {record.breakMinutes}m
+                            </span>
+                          )}
                         </span>
                       </div>
                     )}
@@ -1272,21 +1296,31 @@ const Attendance = () => {
                                 />
                               </div>
                             ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditModal(staff, record)}
-                                className="group flex items-center gap-1.5 text-gray-700 hover:text-emerald-700 font-mono text-[11px] whitespace-nowrap px-2 py-1 rounded-lg hover:bg-emerald-50 border border-transparent hover:border-emerald-200 transition-all"
-                                title="Click to change Check-In / Check-Out time"
-                              >
-                                {currentIn || currentOut ? (
-                                  <span>
-                                    {formatTime12h(currentIn) || '--:--'} → {formatTime12h(currentOut) || '--:--'}
-                                  </span>
-                                ) : (
-                                  <span className="text-gray-400 italic group-hover:text-emerald-700">Set time</span>
+                              <div className="space-y-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditModal(staff, record)}
+                                  className="group flex items-center gap-1.5 text-gray-700 hover:text-emerald-700 font-mono text-[11px] whitespace-nowrap px-2 py-1 rounded-lg hover:bg-emerald-50 border border-transparent hover:border-emerald-200 transition-all"
+                                  title="Click to change Check-In / Check-Out / Break time"
+                                >
+                                  {currentIn || currentOut ? (
+                                    <span>
+                                      {formatTime12h(currentIn) || '--:--'} → {formatTime12h(currentOut) || '--:--'}
+                                    </span>
+                                  ) : (
+                                    <span className="text-gray-400 italic group-hover:text-emerald-700">Set time</span>
+                                  )}
+                                  <Edit3 size={11} className="text-emerald-600 opacity-70 group-hover:opacity-100" />
+                                </button>
+                                {record?.breakMinutes > 0 && (
+                                  <div className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded inline-block">
+                                    Break:{' '}
+                                    {record.breakStart && record.breakEnd
+                                      ? `${formatTime12h(record.breakStart)} - ${formatTime12h(record.breakEnd)}`
+                                      : `${record.breakMinutes} mins`}
+                                  </div>
                                 )}
-                                <Edit3 size={11} className="text-emerald-600 opacity-70 group-hover:opacity-100" />
-                              </button>
+                              </div>
                             )}
                           </td>
 
@@ -1447,9 +1481,16 @@ const Attendance = () => {
                         </td>
                         <td className="py-3 px-3 text-gray-600 text-[11px]">{r.shift}</td>
                         <td className="py-3 px-3 font-mono text-[11px] whitespace-nowrap">
-                          {r.checkIn || r.checkOut
-                            ? `${formatTime12h(r.checkIn) || '--:--'} - ${formatTime12h(r.checkOut) || '--:--'}`
-                            : '-'}
+                          <div>
+                            {r.checkIn || r.checkOut
+                              ? `${formatTime12h(r.checkIn) || '--:--'} - ${formatTime12h(r.checkOut) || '--:--'}`
+                              : '-'}
+                          </div>
+                          {r.breakMinutes > 0 && (
+                            <div className="text-[10px] text-amber-700 font-sans font-semibold">
+                              Break: {r.breakMinutes}m
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-3 font-mono font-bold text-gray-800">
                           {r.workingHours} hrs
@@ -1690,7 +1731,7 @@ const Attendance = () => {
                   <TimePicker12h
                     value={recordForm.checkIn}
                     onChange={(inVal) => {
-                      const hrs = calculateHours(inVal, recordForm.checkOut);
+                      const hrs = calculateHours(inVal, recordForm.checkOut, recordForm.breakMinutes || 0);
                       setRecordForm((prev) => ({
                         ...prev,
                         checkIn: inVal,
@@ -1705,7 +1746,7 @@ const Attendance = () => {
                   <TimePicker12h
                     value={recordForm.checkOut}
                     onChange={(outVal) => {
-                      const hrs = calculateHours(recordForm.checkIn, outVal);
+                      const hrs = calculateHours(recordForm.checkIn, outVal, recordForm.breakMinutes || 0);
                       setRecordForm((prev) => ({
                         ...prev,
                         checkOut: outVal,
@@ -1714,6 +1755,122 @@ const Attendance = () => {
                     }}
                   />
                 </div>
+              </div>
+
+              {/* Break Time Option */}
+              <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-2xl p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-bold text-emerald-900 flex items-center gap-1.5">
+                    <Timer size={14} className="text-[#1E824C]" />
+                    <span>Break Time</span>
+                  </label>
+                  {Number(recordForm.breakMinutes) > 0 && (
+                    <span className="text-[11px] font-bold text-[#1E824C] bg-white px-2 py-0.5 rounded-full border border-emerald-200">
+                      -{recordForm.breakMinutes} mins deducted
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: 'No Break', mins: 0 },
+                    { label: '15 min', mins: 15 },
+                    { label: '30 min', mins: 30 },
+                    { label: '45 min', mins: 45 },
+                    { label: '1 hr', mins: 60 },
+                    { label: '2 hr', mins: 120 }
+                  ].map((preset) => {
+                    const isActive = !recordForm.breakStart && Number(recordForm.breakMinutes || 0) === preset.mins;
+                    return (
+                      <button
+                        key={preset.mins}
+                        type="button"
+                        onClick={() => {
+                          const hrs = calculateHours(recordForm.checkIn, recordForm.checkOut, preset.mins);
+                          setRecordForm((prev) => ({
+                            ...prev,
+                            breakMinutes: preset.mins,
+                            breakStart: '',
+                            breakEnd: '',
+                            workingHours: hrs
+                          }));
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+                          isActive
+                            ? 'bg-[#1E824C] text-white border-[#1E824C] shadow-sm'
+                            : 'bg-white text-gray-700 border-emerald-200 hover:bg-emerald-100/60'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const bStart = recordForm.breakStart || '14:00';
+                      const bEnd = recordForm.breakEnd || '15:00';
+                      const bMins = calculateDiffMinutes(bStart, bEnd);
+                      const hrs = calculateHours(recordForm.checkIn, recordForm.checkOut, bMins);
+                      setRecordForm((prev) => ({
+                        ...prev,
+                        breakStart: bStart,
+                        breakEnd: bEnd,
+                        breakMinutes: bMins,
+                        workingHours: hrs
+                      }));
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+                      recordForm.breakStart || recordForm.breakEnd
+                        ? 'bg-[#1E824C] text-white border-[#1E824C] shadow-sm'
+                        : 'bg-white text-gray-700 border-emerald-200 hover:bg-emerald-100/60'
+                    }`}
+                  >
+                    Custom Time
+                  </button>
+                </div>
+
+                {(recordForm.breakStart || recordForm.breakEnd) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <div>
+                      <span className="text-[10px] font-bold text-gray-600 block mb-1">Break Start (AM / PM)</span>
+                      <TimePicker12h
+                        value={recordForm.breakStart}
+                        onChange={(bStart) => {
+                          const bEnd = recordForm.breakEnd || '15:00';
+                          const bMins = calculateDiffMinutes(bStart, bEnd);
+                          const hrs = calculateHours(recordForm.checkIn, recordForm.checkOut, bMins);
+                          setRecordForm((prev) => ({
+                            ...prev,
+                            breakStart: bStart,
+                            breakEnd: bEnd,
+                            breakMinutes: bMins,
+                            workingHours: hrs
+                          }));
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold text-gray-600 block mb-1">Break End (AM / PM)</span>
+                      <TimePicker12h
+                        value={recordForm.breakEnd}
+                        onChange={(bEnd) => {
+                          const bStart = recordForm.breakStart || '14:00';
+                          const bMins = calculateDiffMinutes(bStart, bEnd);
+                          const hrs = calculateHours(recordForm.checkIn, recordForm.checkOut, bMins);
+                          setRecordForm((prev) => ({
+                            ...prev,
+                            breakStart: bStart,
+                            breakEnd: bEnd,
+                            breakMinutes: bMins,
+                            workingHours: hrs
+                          }));
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Working Hours & Overtime */}
