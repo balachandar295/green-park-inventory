@@ -52,6 +52,12 @@ const StockOut = ({ isOpenNewModal, onCloseNewModal }) => {
     setErrorMessage('');
     setSuccessMessage('');
 
+    const targetItemId = currentSelectedItem?.itemId || formData.itemId;
+    if (!targetItemId) {
+      setErrorMessage('Please add an item in Inventory first before recording Stock Out.');
+      return;
+    }
+
     if (requestedQty <= 0) {
       setErrorMessage('Please enter a usage quantity greater than 0.');
       return;
@@ -65,7 +71,7 @@ const StockOut = ({ isOpenNewModal, onCloseNewModal }) => {
     }
 
     const res = recordStockOut({
-      itemId: formData.itemId,
+      itemId: targetItemId,
       quantityUsed: requestedQty,
       usageDate: formData.usageDate,
       usageCategory: formData.usageCategory,

@@ -59,13 +59,19 @@ const StockIn = ({ isOpenNewModal, onCloseNewModal }) => {
     setErrorMessage('');
     setSuccessMessage('');
 
+    const targetItemId = currentSelectedItem?.itemId || formData.itemId;
+    if (!targetItemId) {
+      setErrorMessage('Please add at least one item in Inventory before recording Stock In.');
+      return;
+    }
+
     if (!formData.quantityPurchased || Number(formData.quantityPurchased) <= 0) {
       setErrorMessage('Please enter a valid quantity purchased greater than 0.');
       return;
     }
 
     const res = addStockIn({
-      itemId: formData.itemId,
+      itemId: targetItemId,
       quantityPurchased: Number(formData.quantityPurchased),
       purchasePrice: Number(formData.purchasePrice),
       supplierName: formData.supplierName,

@@ -973,7 +973,17 @@ const Attendance = () => {
             ) : (
               <div className="bg-white rounded-2xl p-8 text-center text-gray-400 border border-gray-100">
                 <Users size={32} className="mx-auto mb-2 text-gray-300" />
-                <p className="font-semibold text-sm">No staff matching filters</p>
+                <p className="font-semibold text-sm text-gray-600">
+                  {staffList.length === 0 ? 'No staff added yet' : 'No staff matching filters'}
+                </p>
+                {staffList.length === 0 && (
+                  <button
+                    onClick={() => handleOpenStaffModal(null)}
+                    className="mt-3 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+                  >
+                    <Plus size={14} /> Add First Employee
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1228,8 +1238,22 @@ const Attendance = () => {
                     <tr>
                       <td colSpan={8} className="py-12 text-center text-gray-400">
                         <Users size={32} className="mx-auto mb-2 text-gray-300" />
-                        <p className="font-semibold text-sm">No staff matching filters</p>
-                        <p className="text-xs text-gray-400 mt-1">Try resetting search or department filters.</p>
+                        <p className="font-semibold text-sm text-gray-600">
+                          {staffList.length === 0 ? 'No staff added yet' : 'No staff matching filters'}
+                        </p>
+                        <p className="text-xs text-gray-400 mt-1">
+                          {staffList.length === 0
+                            ? 'Add your employees first so you can mark Present / Absent attendance.'
+                            : 'Try resetting search or department filters.'}
+                        </p>
+                        {staffList.length === 0 && (
+                          <button
+                            onClick={() => handleOpenStaffModal(null)}
+                            className="mt-3 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+                          >
+                            <Plus size={14} /> Add First Employee
+                          </button>
+                        )}
                       </td>
                     </tr>
                   )}

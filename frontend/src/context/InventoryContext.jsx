@@ -18,8 +18,27 @@ const InventoryContext = createContext();
 
 export const useInventory = () => useContext(InventoryContext);
 
+const DATA_STORAGE_KEYS = [
+  'gpr_inventory_items',
+  'gpr_suppliers',
+  'gpr_stock_in',
+  'gpr_stock_out',
+  'gpr_transactions',
+  'gpr_notifications',
+  'gpr_users',
+  'gpr_staff_list',
+  'gpr_attendance',
+  'gpr_scan_history'
+];
+
 export const InventoryProvider = ({ children }) => {
-  // Load from localStorage or use initial seed data (merging images if needed)
+  // One-time cleanup so browsers that cached previous demo data start fresh
+  if (typeof window !== 'undefined' && !localStorage.getItem('gpr_fresh_start_v1')) {
+    DATA_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+    localStorage.setItem('gpr_fresh_start_v1', 'true');
+  }
+
+  // Load from localStorage or use clean empty initial state
   const [items, setItems] = useState(() => {
     const saved = localStorage.getItem('gpr_inventory_items');
     if (!saved) return INITIAL_ITEMS;
@@ -972,6 +991,18 @@ export const InventoryProvider = ({ children }) => {
     setStaffList((prev) => prev.filter((s) => s.id !== id));
   };
 
+  const clearAllData = () => {
+    setItems([]);
+    setSuppliers([]);
+    setStockInRecords([]);
+    setStockOutRecords([]);
+    setTransactions([]);
+    setNotifications([]);
+    setStaffList([]);
+    setAttendanceRecords([]);
+    DATA_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+  };
+
   return (
     <InventoryContext.Provider
       value={{
@@ -1029,7 +1060,8 @@ export const InventoryProvider = ({ children }) => {
         addCategory,
         removeCategory,
         markNotificationRead,
-        clearAllNotifications
+        clearAllNotifications,
+        clearAllData
       }}
     >
       {children}

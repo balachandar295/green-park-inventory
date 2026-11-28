@@ -24,8 +24,11 @@ const Settings = () => {
     removeCategory,
     units,
     items,
-    updateItem
+    updateItem,
+    clearAllData
   } = useInventory();
+
+  const [confirmClear, setConfirmClear] = useState(false);
 
   const [formState, setFormState] = useState({
     restaurantName: settings.restaurantName || 'Green Park Restaurant',
@@ -274,6 +277,53 @@ const Settings = () => {
               {u}
             </span>
           ))}
+        </div>
+      </div>
+
+      {/* Data Management / Reset All Data */}
+      <div className="bg-white rounded-2xl p-6 border border-red-200/80 shadow-premium">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 className="font-bold text-gray-900 text-base flex items-center gap-2">
+              <Trash2 size={18} className="text-red-600" />
+              Data Management & Fresh Start
+            </h3>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Clear all inventory items, suppliers, stock logs, bills, and attendance data from this browser to start fresh.
+            </p>
+          </div>
+
+          {!confirmClear ? (
+            <button
+              type="button"
+              onClick={() => setConfirmClear(true)}
+              className="px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold transition-colors flex-shrink-0"
+            >
+              Clear All Data
+            </button>
+          ) : (
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmClear(false)}
+                className="px-3 py-2 rounded-xl text-gray-600 hover:bg-gray-100 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearAllData();
+                  setConfirmClear(false);
+                  setSuccessMsg('All data cleared! You can now enter fresh data.');
+                  setTimeout(() => setSuccessMsg(''), 3500);
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm"
+              >
+                Confirm Clear Everything
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
