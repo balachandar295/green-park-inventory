@@ -570,26 +570,47 @@ const Attendance = () => {
 
   // ---------------- EXPORT ATTENDANCE ----------------
   const handleExportAttendance = () => {
-    const dataToExport = attendanceRecords.map((r) => ({
-      Date: r.date,
-      'Employee ID': r.empId,
-      'Staff Name': r.staffName,
-      Department: r.department,
-      Status: r.status,
-      Shift: r.shift,
-      'Check In': formatTime12h(r.checkIn) || '-',
-      'Check Out': formatTime12h(r.checkOut) || '-',
-      'Break (Mins)': r.breakMinutes || 0,
-      'Working Hours': r.workingHours,
-      'Overtime (OT)': r.overtimeHours,
-      Notes: r.notes || ''
+    const dailyRows = dailyStaffList.map(({ staff, record }) => ({
+      Date: selectedDate,
+      'Employee ID': staff.empId,
+      'Staff Name': staff.name,
+      Department: staff.department,
+      Role: staff.role,
+      Status: record?.status || 'Unmarked',
+      Shift: record?.shift || getStaffScheduleForDate(staff, selectedDate).shift,
+      'Check In': record?.checkIn ? formatTime12h(record.checkIn) : '-',
+      'Check Out': record?.checkOut ? formatTime12h(record.checkOut) : '-',
+      'Break (Mins)': record?.breakMinutes || 0,
+      'Working Hours': record?.workingHours || 0,
+      'Overtime (OT)': record?.overtimeHours || 0,
+      Notes: record?.notes || ''
     }));
 
-    const worksheet = XLSX.utils.json_to_sheet(dataToExport);
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Attendance Records');
-    XLSX.writeFile(workbook, `GreenPark_Attendance_${selectedDate}.xlsx`);
-    showToast('Exported attendance records to Excel!');
+    const dailySheet = XLSX.utils.json_to_sheet(dailyRows);
+    XLSX.utils.book_append_sheet(workbook, dailySheet, `Daily (${selectedDate})`);
+
+    if (attendanceRecords.length > 0) {
+      const allRows = attendanceRecords.map((r) => ({
+        Date: r.date,
+        'Employee ID': r.empId,
+        'Staff Name': r.staffName,
+        Department: r.department,
+        Status: r.status,
+        Shift: r.shift,
+        'Check In': formatTime12h(r.checkIn) || '-',
+        'Check Out': formatTime12h(r.checkOut) || '-',
+        'Break (Mins)': r.breakMinutes || 0,
+        'Working Hours': r.workingHours,
+        'Overtime (OT)': r.overtimeHours,
+        Notes: r.notes || ''
+      }));
+      const allSheet = XLSX.utils.json_to_sheet(allRows);
+      XLSX.utils.book_append_sheet(workbook, allSheet, 'All Attendance Logs');
+    }
+
+    XLSX.writeFile(workbook, `GreenPark_Daily_Attendance_${selectedDate}.xlsx`);
+    showToast(`Downloaded Excel sheet for ${selectedDate}!`);
   };
 
   // Fast lookup map: `${empId}_${date}` -> record
@@ -929,13 +950,14 @@ const Attendance = () => {
                 <span>Add Record</span>
               </button>
 
-              {/* Export */}
+              {/* Download Excel */}
               <button
                 onClick={handleExportAttendance}
-                className="p-2.5 rounded-xl bg-white/90 hover:bg-white text-[#1E824C] border border-emerald-200 transition-colors shadow-sm"
-                title="Export to Excel"
+                className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-emerald-50 text-[#1E824C] border border-emerald-300 text-xs font-black transition-all flex items-center gap-1.5 shadow-sm"
+                title="Download Daily Attendance Excel Sheet"
               >
-                <Download size={16} />
+                <FileSpreadsheet size={15} />
+                <span>Download Excel</span>
               </button>
             </div>
           </div>
@@ -1631,10 +1653,10 @@ const Attendance = () => {
               </button>
               <button
                 onClick={handleExportWeekly}
-                className="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold flex items-center gap-1.5"
+                className="px-3.5 py-2 rounded-xl bg-emerald-50 text-[#1E824C] hover:bg-emerald-100 border border-emerald-300 text-xs font-black flex items-center gap-1.5 shadow-sm"
               >
                 <FileSpreadsheet size={14} />
-                Export Weekly
+                <span>Download Excel</span>
               </button>
             </div>
           </div>
@@ -1789,10 +1811,10 @@ const Attendance = () => {
               </button>
               <button
                 onClick={handleExportMonthly}
-                className="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold flex items-center gap-1.5"
+                className="px-3.5 py-2 rounded-xl bg-emerald-50 text-[#1E824C] hover:bg-emerald-100 border border-emerald-300 text-xs font-black flex items-center gap-1.5 shadow-sm"
               >
                 <FileSpreadsheet size={14} />
-                Export Monthly
+                <span>Download Excel</span>
               </button>
             </div>
           </div>
