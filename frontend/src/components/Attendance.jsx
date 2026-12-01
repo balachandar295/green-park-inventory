@@ -30,14 +30,16 @@ import {
   Mail,
   SlidersHorizontal
 } from 'lucide-react';
-import { useInventory } from '../context/InventoryContext';
+import { useInventory, getStaffScheduleForDate, isWeekendDate } from '../context/InventoryContext';
 import * as XLSX from 'xlsx';
 
 const SHIFTS = [
   'Morning (07:00 - 16:00)',
   'General (09:00 - 18:00)',
   'Evening (14:00 - 23:00)',
-  'Night (22:00 - 06:00)'
+  'Night (22:00 - 06:00)',
+  'Weekday (12:00 PM - 10:00 PM)',
+  'Weekend (01:00 PM - 11:00 PM)'
 ];
 
 const DEPARTMENTS = ['All', 'Kitchen', 'Store', 'Service', 'Cleaning', 'Management'];
@@ -358,21 +360,22 @@ const Attendance = () => {
   // ---------------- ACTION HANDLERS ----------------
   const handleQuickMark = (staff, status) => {
     const existing = dailyRecordsMap[staff.empId];
+    const sched = getStaffScheduleForDate(staff, selectedDate);
     const isWorkingStatus = status === 'Present' || status === 'Late';
     const checkIn = isWorkingStatus
-      ? existing?.checkIn || '09:00'
+      ? existing?.checkIn || sched.checkIn
       : status === 'Half Day'
-      ? existing?.checkIn || '09:00'
+      ? existing?.checkIn || sched.checkIn
       : '';
     const checkOut = isWorkingStatus
-      ? existing?.checkOut || '18:00'
+      ? existing?.checkOut || sched.checkOut
       : status === 'Half Day'
       ? existing?.checkOut || '13:30'
       : '';
     const hours = isWorkingStatus
       ? existing?.workingHours && existing.workingHours > 0
         ? existing.workingHours
-        : 9.0
+        : sched.workingHours
       : status === 'Half Day'
       ? 4.5
       : 0.0;
@@ -384,7 +387,7 @@ const Attendance = () => {
       department: staff.department,
       date: selectedDate,
       status: status,
-      shift: existing ? existing.shift : staff.defaultShift || 'General (09:00 - 18:00)',
+      shift: existing ? existing.shift : sched.shift,
       checkIn,
       checkOut,
       workingHours: hours,
@@ -462,8 +465,8 @@ const Attendance = () => {
     showToast('Saved all attendance changes successfully!');
   };
 
-  // Open Edit Modal for a specific record
-  const handleOpenEditModal = (staff, record) => {
+  // Open Edit Modal for a specific record (optional targetDate for Weekly/Monthly cells)
+  const handleOpenEditModal = (staff, record, targetDate = selectedDate) => {
     if (record) {
       setRecordForm({
         breakMinutes: 0,
@@ -472,20 +475,21 @@ const Attendance = () => {
         ...record
       });
     } else {
+      const sched = getStaffScheduleForDate(staff, targetDate);
       setRecordForm({
         id: null,
         empId: staff.empId,
         staffName: staff.name,
         department: staff.department,
-        date: selectedDate,
+        date: targetDate,
         status: 'Present',
-        shift: staff.defaultShift || 'General (09:00 - 18:00)',
-        checkIn: '09:00',
-        checkOut: '18:00',
+        shift: sched.shift,
+        checkIn: sched.checkIn,
+        checkOut: sched.checkOut,
         breakMinutes: 0,
         breakStart: '',
         breakEnd: '',
-        workingHours: 9.0,
+        workingHours: sched.workingHours,
         overtimeHours: 0.0,
         notes: ''
       });
@@ -584,20 +588,153 @@ const Attendance = () => {
     showToast('Exported attendance records to Excel!');
   };
 
-  // Filtered History Records for Tab 2
-  const historyRecords = useMemo(() => {
-    return attendanceRecords
-      .filter((r) => {
-        const matchesDept = deptFilter === 'All' || r.department === deptFilter;
-        const matchesStatus = statusFilter === 'All' || r.status === statusFilter;
-        const matchesSearch =
-          r.staffName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          r.empId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          r.date.includes(searchQuery);
-        return matchesDept && matchesStatus && matchesSearch;
-      })
-      .sort((a, b) => new Date(b.date) - new Date(a.date));
-  }, [attendanceRecords, deptFilter, statusFilter, searchQuery]);
+  // Fast lookup map: `${empId}_${date}` -> record
+  const recordsByEmpAndDate = useMemo(() => {
+    const map = {};
+    attendanceRecords.forEach((r) => {
+      map[`${r.empId}_${r.date}`] = r;
+    });
+    return map;
+  }, [attendanceRecords]);
+
+  // Helper to format YYYY-MM-DD from Date
+  const toDateStr = (d) => {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+
+  // ---------------- WEEKLY SHEET DATA (Mon - Sun) ----------------
+  const weeklyDays = useMemo(() => {
+    const base = new Date(`${selectedDate}T00:00:00`);
+    const dayOfWeek = base.getDay(); // 0 = Sun
+    const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    const monday = new Date(base);
+    monday.setDate(base.getDate() + diffToMon);
+
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(monday);
+      d.setDate(monday.getDate() + i);
+      return {
+        dateStr: toDateStr(d),
+        dayName: d.toLocaleDateString('en-US', { weekday: 'short' }),
+        dayNum: d.getDate(),
+        monthShort: d.toLocaleDateString('en-US', { month: 'short' }),
+        isWeekend: d.getDay() === 0 || d.getDay() === 6,
+        isToday: toDateStr(d) === getTodayStr()
+      };
+    });
+  }, [selectedDate]);
+
+  // ---------------- MONTHLY SHEET DATA ----------------
+  const monthlyMeta = useMemo(() => {
+    const base = new Date(`${selectedDate}T00:00:00`);
+    const year = base.getFullYear();
+    const month = base.getMonth();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const monthLabel = base.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const days = Array.from({ length: daysInMonth }, (_, i) => {
+      const d = new Date(year, month, i + 1);
+      const dateStr = toDateStr(d);
+      return {
+        dayNum: i + 1,
+        dayShort: d.toLocaleDateString('en-US', { weekday: 'narrow' }),
+        dateStr,
+        isWeekend: d.getDay() === 0 || d.getDay() === 6,
+        isToday: dateStr === getTodayStr()
+      };
+    });
+    return { year, month, monthLabel, days };
+  }, [selectedDate]);
+
+  const changeMonthBy = (delta) => {
+    const base = new Date(`${selectedDate}T00:00:00`);
+    const next = new Date(base.getFullYear(), base.getMonth() + delta, 1);
+    setSelectedDate(toDateStr(next));
+  };
+
+  const monthlyStats = useMemo(() => {
+    const monthDateSet = new Set(monthlyMeta.days.map((d) => d.dateStr));
+    const monthRecords = attendanceRecords.filter((r) => monthDateSet.has(r.date));
+    const presentCount = monthRecords.filter((r) => r.status === 'Present' || r.status === 'Late').length;
+    const absentCount = monthRecords.filter((r) => r.status === 'Absent' || r.status === 'On Leave').length;
+    const totalHours = monthRecords.reduce((sum, r) => sum + Number(r.workingHours || 0), 0);
+    return {
+      totalRecords: monthRecords.length,
+      presentCount,
+      absentCount,
+      totalHours: Number(totalHours.toFixed(1))
+    };
+  }, [attendanceRecords, monthlyMeta]);
+
+  const handleExportWeekly = () => {
+    const rows = filteredStaffRoster.map((staff) => {
+      const row = {
+        'Employee ID': staff.empId,
+        'Staff Name': staff.name,
+        Department: staff.department,
+        Role: staff.role
+      };
+      let present = 0;
+      let totalHrs = 0;
+      weeklyDays.forEach((d) => {
+        const rec = recordsByEmpAndDate[`${staff.empId}_${d.dateStr}`];
+        row[`${d.dayName} ${d.dayNum}`] = rec
+          ? `${rec.status}${rec.checkIn ? ` (${formatTime12h(rec.checkIn)}-${formatTime12h(rec.checkOut)})` : ''}`
+          : '-';
+        if (rec?.status === 'Present' || rec?.status === 'Late') present++;
+        totalHrs += Number(rec?.workingHours || 0);
+      });
+      row['Present Days'] = present;
+      row['Total Hours'] = Number(totalHrs.toFixed(1));
+      return row;
+    });
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Weekly Sheet');
+    XLSX.writeFile(wb, `GreenPark_Weekly_Attendance_${weeklyDays[0]?.dateStr}.xlsx`);
+    showToast('Exported Weekly Attendance Sheet!');
+  };
+
+  const handleExportMonthly = () => {
+    const rows = filteredStaffRoster.map((staff) => {
+      const row = {
+        'Employee ID': staff.empId,
+        'Staff Name': staff.name,
+        Department: staff.department
+      };
+      let present = 0;
+      let absent = 0;
+      let totalHrs = 0;
+      monthlyMeta.days.forEach((d) => {
+        const rec = recordsByEmpAndDate[`${staff.empId}_${d.dateStr}`];
+        const short =
+          rec?.status === 'Present'
+            ? 'P'
+            : rec?.status === 'Absent'
+            ? 'A'
+            : rec?.status === 'Late'
+            ? 'L'
+            : rec?.status === 'Half Day'
+            ? 'HD'
+            : rec?.status === 'On Leave'
+            ? 'LV'
+            : '-';
+        row[`${d.dayNum}`] = short;
+        if (rec?.status === 'Present' || rec?.status === 'Late') present++;
+        if (rec?.status === 'Absent' || rec?.status === 'On Leave') absent++;
+        totalHrs += Number(rec?.workingHours || 0);
+      });
+      row['Present'] = present;
+      row['Absent/Leave'] = absent;
+      row['Total Hours'] = Number(totalHrs.toFixed(1));
+      return row;
+    });
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Monthly Sheet');
+    XLSX.writeFile(wb, `GreenPark_Monthly_Attendance_${monthlyMeta.monthLabel.replace(/\s+/g, '_')}.xlsx`);
+    showToast('Exported Monthly Attendance Sheet!');
+  };
 
   return (
     <div className="space-y-6">
@@ -649,26 +786,26 @@ const Attendance = () => {
               <span>Daily Sheet</span>
             </button>
             <button
-              onClick={() => setActiveTab('history')}
+              onClick={() => setActiveTab('weekly')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
-                activeTab === 'history'
+                activeTab === 'weekly'
                   ? 'bg-gradient-to-r from-[#1E824C] to-[#16A34A] text-white shadow-md'
                   : 'text-[#14532D]/80 hover:bg-emerald-50 hover:text-[#1E824C]'
               }`}
             >
               <Clock size={14} />
-              <span>All Logs ({attendanceRecords.length})</span>
+              <span>Weekly Sheet</span>
             </button>
             <button
-              onClick={() => setActiveTab('staff')}
+              onClick={() => setActiveTab('monthly')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
-                activeTab === 'staff'
+                activeTab === 'monthly'
                   ? 'bg-gradient-to-r from-[#1E824C] to-[#16A34A] text-white shadow-md'
                   : 'text-[#14532D]/80 hover:bg-emerald-50 hover:text-[#1E824C]'
               }`}
             >
-              <Users size={14} />
-              <span>Staff Roster ({staffList.length})</span>
+              <CalendarDays size={14} />
+              <span>Monthly Sheet</span>
             </button>
           </div>
         </div>
@@ -1449,229 +1586,374 @@ const Attendance = () => {
         </div>
       )}
 
-      {/* ================= TAB 2: ATTENDANCE HISTORY LOGS ================= */}
-      {activeTab === 'history' && (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-premium overflow-hidden">
-          <div className="p-4 border-b border-gray-100 flex items-center justify-between">
-            <div>
-              <h3 className="font-bold text-gray-900 text-sm">Complete Historical Log</h3>
-              <p className="text-xs text-gray-500 mt-0.5">Audit log of all recorded staff attendance and shifts</p>
+      {/* ================= TAB 2: WEEKLY ATTENDANCE SHEET ================= */}
+      {activeTab === 'weekly' && (
+        <div className="space-y-4">
+          {/* Weekly Navigation & Export Bar */}
+          <div className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => changeDateByDays(-7)}
+                className="p-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#1E824C] transition-colors"
+                title="Previous Week"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <div className="px-3 py-1.5 bg-[#F8FAF9] rounded-xl border border-gray-200 text-xs font-bold text-[#14532D]">
+                Week: {weeklyDays[0]?.dayNum} {weeklyDays[0]?.monthShort} – {weeklyDays[6]?.dayNum}{' '}
+                {weeklyDays[6]?.monthShort}
+              </div>
+              <button
+                onClick={() => changeDateByDays(7)}
+                className="p-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#1E824C] transition-colors"
+                title="Next Week"
+              >
+                <ChevronRight size={16} />
+              </button>
+              <button
+                onClick={() => setSelectedDate(getTodayStr())}
+                className="px-3 py-1.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-[11px] font-bold text-[#14532D] transition-all"
+              >
+                This Week
+              </button>
             </div>
-            <button
-              onClick={handleExportAttendance}
-              className="px-3.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 text-xs font-semibold flex items-center gap-1.5"
-            >
-              <FileSpreadsheet size={14} />
-              Export Full Sheet
-            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => handleOpenStaffModal(null)}
+                className="px-3.5 py-2 rounded-xl bg-[#1E824C] hover:bg-[#166534] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+              >
+                <Plus size={14} /> Add Employee
+              </button>
+              <button
+                onClick={handleExportWeekly}
+                className="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold flex items-center gap-1.5"
+              >
+                <FileSpreadsheet size={14} />
+                Export Weekly
+              </button>
+            </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#F8FAF9] text-gray-500 border-b border-gray-100 font-bold uppercase tracking-wider text-[10px]">
-                <tr>
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-3">Staff Member</th>
-                  <th className="py-3 px-3">Dept</th>
-                  <th className="py-3 px-3">Status</th>
-                  <th className="py-3 px-3">Shift</th>
-                  <th className="py-3 px-3">Clock In / Out</th>
-                  <th className="py-3 px-3">Working Hrs</th>
-                  <th className="py-3 px-3">Notes</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {historyRecords.length > 0 ? (
-                  historyRecords.map((r) => {
-                    const statusStyle = STATUS_CONFIG[r.status] || STATUS_CONFIG.Present;
-                    const StatusIcon = statusStyle.icon;
-                    return (
-                      <tr key={r.id} className="hover:bg-gray-50/60 transition-colors">
-                        <td className="py-3 px-4 font-mono font-semibold text-gray-800">{r.date}</td>
-                        <td className="py-3 px-3">
-                          <span className="font-bold text-gray-900 block">{r.staffName}</span>
-                          <span className="text-[10px] text-gray-400 font-mono">{r.empId}</span>
-                        </td>
-                        <td className="py-3 px-3">
-                          <span className="text-xs text-gray-600">{r.department}</span>
-                        </td>
-                        <td className="py-3 px-3">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusStyle.bg}`}
-                          >
-                            <StatusIcon size={11} />
-                            {r.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-gray-600 text-[11px]">{r.shift}</td>
-                        <td className="py-3 px-3 font-mono text-[11px] whitespace-nowrap">
-                          <div>
-                            {r.checkIn || r.checkOut
-                              ? `${formatTime12h(r.checkIn) || '--:--'} - ${formatTime12h(r.checkOut) || '--:--'}`
-                              : '-'}
-                          </div>
-                          {r.breakMinutes > 0 && (
-                            <div className="text-[10px] text-amber-700 font-sans font-semibold">
-                              Break: {r.breakMinutes}m
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 font-mono font-bold text-gray-800">
-                          {r.workingHours} hrs
-                        </td>
-                        <td className="py-3 px-3 text-gray-500 max-w-xs truncate">{r.notes || '-'}</td>
-                        <td className="py-3 px-4 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <button
-                              onClick={() => {
-                                setRecordForm({ ...r });
-                                setShowEditModal(true);
-                              }}
-                              className="p-1 rounded-lg text-gray-400 hover:text-emerald-700 hover:bg-emerald-50"
-                              title="Modify"
-                            >
-                              <Edit3 size={13} />
-                            </button>
-                            <button
-                              onClick={() => setDeleteConfirm(r)}
-                              className="p-1 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50"
-                              title="Delete"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-premium overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#F8FAF9] text-gray-500 border-b border-gray-100 font-bold uppercase tracking-wider text-[10px]">
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-gray-400">
-                      No logs found.
-                    </td>
+                    <th className="py-3.5 px-4 sticky left-0 bg-[#F8FAF9] z-10 min-w-[180px]">Staff Member</th>
+                    <th className="py-3.5 px-3">Saved Timing</th>
+                    {weeklyDays.map((d) => (
+                      <th
+                        key={d.dateStr}
+                        className={`py-3 px-2.5 text-center min-w-[95px] ${
+                          d.isToday
+                            ? 'bg-emerald-100/70 text-[#14532D]'
+                            : d.isWeekend
+                            ? 'bg-amber-50/60 text-amber-800'
+                            : ''
+                        }`}
+                      >
+                        <div>{d.dayName}</div>
+                        <div className="text-[11px] font-black">{d.dayNum} {d.monthShort}</div>
+                      </th>
+                    ))}
+                    <th className="py-3.5 px-3 text-center">Present</th>
+                    <th className="py-3.5 px-3 text-center">Total Hrs</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {filteredStaffRoster.length > 0 ? (
+                    filteredStaffRoster.map((staff) => {
+                      let weekPresent = 0;
+                      let weekHours = 0;
+                      const isCustom = getStaffScheduleForDate(staff, selectedDate).isCustom;
+
+                      return (
+                        <tr key={staff.id} className="hover:bg-gray-50/60 transition-colors">
+                          <td className="py-3 px-4 sticky left-0 bg-white z-10 border-r border-gray-100">
+                            <div className="font-bold text-gray-900">{staff.name}</div>
+                            <div className="text-[10px] text-gray-500">
+                              {staff.role} • <span className="text-emerald-700 font-semibold">{staff.department}</span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            {isCustom ? (
+                              <div className="text-[10px] font-bold text-[#1E824C] bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-lg">
+                                <div>WD: 12 PM–10 PM</div>
+                                <div className="text-amber-700">WE: 1 PM–11 PM</div>
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-gray-500">{staff.defaultShift}</span>
+                            )}
+                          </td>
+                          {weeklyDays.map((d) => {
+                            const rec = recordsByEmpAndDate[`${staff.empId}_${d.dateStr}`];
+                            if (rec?.status === 'Present' || rec?.status === 'Late') weekPresent++;
+                            weekHours += Number(rec?.workingHours || 0);
+                            const style = rec ? STATUS_CONFIG[rec.status] || STATUS_CONFIG.Present : null;
+
+                            return (
+                              <td
+                                key={d.dateStr}
+                                className={`py-2.5 px-2 text-center ${
+                                  d.isToday ? 'bg-emerald-50/40' : d.isWeekend ? 'bg-amber-50/30' : ''
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditModal(staff, rec || null, d.dateStr)}
+                                  className={`w-full py-1.5 px-1.5 rounded-xl border text-[10px] font-bold transition-all hover:scale-[1.02] ${
+                                    rec
+                                      ? style.bg
+                                      : 'bg-gray-50 text-gray-400 border-dashed border-gray-200 hover:border-emerald-300 hover:text-emerald-700'
+                                  }`}
+                                  title="Click to add or edit time & attendance"
+                                >
+                                  <div>{rec ? rec.status : '+ Mark'}</div>
+                                  {rec?.checkIn && (
+                                    <div className="text-[9px] font-mono opacity-80 mt-0.5">
+                                      {formatTime12h(rec.checkIn)}
+                                    </div>
+                                  )}
+                                </button>
+                              </td>
+                            );
+                          })}
+                          <td className="py-3 px-3 text-center font-black text-emerald-700">{weekPresent}/7</td>
+                          <td className="py-3 px-3 text-center font-mono font-bold text-gray-800">
+                            {Number(weekHours.toFixed(1))}h
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={11} className="py-10 text-center text-gray-400">
+                        No staff members match the current filters.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
 
-      {/* ================= TAB 3: STAFF ROSTER & PROFILES ================= */}
-      {activeTab === 'staff' && (
+      {/* ================= TAB 3: MONTHLY ATTENDANCE SHEET (AUTO-RECORDED) ================= */}
+      {activeTab === 'monthly' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="font-bold text-gray-900 text-base">
-                Restaurant Employee Roster
-                <span className="ml-2 text-xs font-bold text-[#1E824C] bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                  Showing {filteredStaffRoster.length} of {staffList.length}
-                </span>
-              </h3>
-              <p className="text-xs text-gray-500 mt-0.5">Manage active kitchen, store, and service personnel</p>
+          {/* Monthly Navigation, Auto-Save Info & Export */}
+          <div className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => changeMonthBy(-1)}
+                className="p-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#1E824C] transition-colors"
+                title="Previous Month"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <div className="px-4 py-1.5 bg-[#F8FAF9] rounded-xl border border-gray-200 text-xs font-black text-[#14532D] flex items-center gap-2">
+                <CalendarDays size={14} className="text-[#1E824C]" />
+                <span>{monthlyMeta.monthLabel}</span>
+              </div>
+              <button
+                onClick={() => changeMonthBy(1)}
+                className="p-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#1E824C] transition-colors"
+                title="Next Month"
+              >
+                <ChevronRight size={16} />
+              </button>
+              <button
+                onClick={() => setSelectedDate(getTodayStr())}
+                className="px-3 py-1.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-[11px] font-bold text-[#14532D] transition-all"
+              >
+                Current Month
+              </button>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-[#1E824C] border border-emerald-200 text-[11px] font-bold">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                Auto-Recorded Daily (Today Onwards)
+              </span>
             </div>
-            <button
-              onClick={() => handleOpenStaffModal(null)}
-              className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm"
-            >
-              <Plus size={14} />
-              Add Employee
-            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => handleOpenStaffModal(null)}
+                className="px-3.5 py-2 rounded-xl bg-[#1E824C] hover:bg-[#166534] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+              >
+                <Plus size={14} /> Add Employee
+              </button>
+              <button
+                onClick={handleExportMonthly}
+                className="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold flex items-center gap-1.5"
+              >
+                <FileSpreadsheet size={14} />
+                Export Monthly
+              </button>
+            </div>
           </div>
 
-          {filteredStaffRoster.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              {filteredStaffRoster.map((staff) => (
-              <div
-                key={staff.id}
-                className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-start justify-between">
-                    <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-800 font-black text-sm flex items-center justify-center shadow-sm">
-                      {staff.name
-                        .split(' ')
-                        .map((n) => n[0])
-                        .join('')
-                        .slice(0, 2)}
-                    </div>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        staff.status === 'Active'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-gray-100 text-gray-600'
-                      }`}
-                    >
-                      {staff.status}
-                    </span>
-                  </div>
+          {/* Monthly KPI Summary Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+              <span className="text-[11px] font-bold text-gray-400 uppercase">Total Staff</span>
+              <div className="text-2xl font-black text-gray-900 mt-1">{filteredStaffRoster.length}</div>
+            </div>
+            <div className="bg-white rounded-2xl p-4 border border-emerald-100 shadow-sm">
+              <span className="text-[11px] font-bold text-emerald-700 uppercase">Month Present Entries</span>
+              <div className="text-2xl font-black text-emerald-600 mt-1">{monthlyStats.presentCount}</div>
+            </div>
+            <div className="bg-white rounded-2xl p-4 border border-red-100 shadow-sm">
+              <span className="text-[11px] font-bold text-red-700 uppercase">Absent / Leave Entries</span>
+              <div className="text-2xl font-black text-red-600 mt-1">{monthlyStats.absentCount}</div>
+            </div>
+            <div className="bg-white rounded-2xl p-4 border border-emerald-200 shadow-sm">
+              <span className="text-[11px] font-bold text-[#14532D] uppercase">Month Total Hours</span>
+              <div className="text-2xl font-black text-[#1E824C] mt-1">{monthlyStats.totalHours} hrs</div>
+            </div>
+          </div>
 
-                  <h4 className="font-bold text-gray-900 mt-3 text-sm">{staff.name}</h4>
-                  <div className="text-xs font-semibold text-emerald-700 mt-0.5">{staff.role}</div>
-                  <div className="text-[10px] text-gray-400 font-mono mt-0.5">{staff.empId}</div>
-
-                  <div className="mt-3 pt-3 border-t border-gray-100 space-y-1.5 text-xs text-gray-600">
-                    <div className="flex items-center gap-2">
-                      <Briefcase size={12} className="text-gray-400" />
-                      <span>{staff.department}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Clock size={12} className="text-gray-400" />
-                      <span className="text-[11px] truncate">{staff.defaultShift}</span>
-                    </div>
-                    {staff.phone && (
-                      <div className="flex items-center gap-2">
-                        <Phone size={12} className="text-gray-400" />
-                        <span className="text-[11px]">{staff.phone}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Edit & Delete Controls for Staff Profile */}
-                <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-end gap-2">
-                  <button
-                    onClick={() => handleOpenStaffModal(staff)}
-                    className="p-1.5 rounded-lg text-gray-500 hover:text-emerald-700 hover:bg-emerald-50 transition-colors text-xs font-semibold flex items-center gap-1"
-                  >
-                    <Edit3 size={13} /> Edit
-                  </button>
-                  <button
-                    onClick={() => setStaffDeleteConfirm(staff)}
-                    className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors text-xs font-semibold flex items-center gap-1"
-                  >
-                    <Trash2 size={13} /> Delete
-                  </button>
-                </div>
+          {/* Monthly Attendance Matrix Table */}
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-premium overflow-hidden">
+            <div className="px-4 py-2.5 bg-emerald-50/60 border-b border-emerald-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-900">
+              <span className="font-semibold">
+                Click any date cell to view or edit timing. Saved timings active for{' '}
+                <strong>Mojium, Phaila, Lala &amp; Sofia</strong> (Weekdays 12 PM–10 PM • Weekends 1 PM–11 PM).
+              </span>
+              <div className="flex items-center gap-2 font-bold">
+                <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white">P = Present</span>
+                <span className="px-1.5 py-0.5 rounded bg-red-600 text-white">A = Absent</span>
+                <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white">L = Late</span>
+                <span className="px-1.5 py-0.5 rounded bg-orange-500 text-white">H = Half</span>
               </div>
-              ))}
             </div>
-          ) : (
-            <div className="bg-white rounded-2xl p-10 text-center text-gray-400 border border-gray-100 shadow-sm">
-              <Users size={34} className="mx-auto mb-2 text-gray-300" />
-              <p className="font-semibold text-sm text-gray-600">
-                {staffList.length === 0 ? 'No employees added yet' : 'No employees match the selected filters'}
-              </p>
-              <p className="text-xs text-gray-400 mt-1">
-                {staffList.length === 0
-                  ? 'Click "Add Employee" to add your restaurant staff.'
-                  : 'Try changing the department, status, or search filter.'}
-              </p>
-              {staffList.length > 0 && (
-                <button
-                  onClick={() => {
-                    setDeptFilter('All');
-                    setStatusFilter('All');
-                    setSearchQuery('');
-                  }}
-                  className="mt-3 px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5"
-                >
-                  <RefreshCw size={13} /> Reset Filters
-                </button>
-              )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#F8FAF9] text-gray-500 border-b border-gray-100 font-bold uppercase tracking-wider text-[10px]">
+                  <tr>
+                    <th className="py-3 px-3 sticky left-0 bg-[#F8FAF9] z-10 min-w-[165px]">Staff Member</th>
+                    {monthlyMeta.days.map((d) => (
+                      <th
+                        key={d.dateStr}
+                        className={`py-2 px-1 text-center min-w-[30px] ${
+                          d.isToday
+                            ? 'bg-emerald-600 text-white'
+                            : d.isWeekend
+                            ? 'bg-amber-50 text-amber-800'
+                            : ''
+                        }`}
+                        title={d.dateStr}
+                      >
+                        <div className="text-[9px] opacity-80">{d.dayShort}</div>
+                        <div>{d.dayNum}</div>
+                      </th>
+                    ))}
+                    <th className="py-2.5 px-2 text-center bg-emerald-50/70 text-emerald-800">P</th>
+                    <th className="py-2.5 px-2 text-center bg-red-50/70 text-red-700">A</th>
+                    <th className="py-2.5 px-2 text-center">Hrs</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {filteredStaffRoster.length > 0 ? (
+                    filteredStaffRoster.map((staff) => {
+                      let mPresent = 0;
+                      let mAbsent = 0;
+                      let mHours = 0;
+                      const isCustom = getStaffScheduleForDate(staff, selectedDate).isCustom;
+
+                      return (
+                        <tr key={staff.id} className="hover:bg-gray-50/60 transition-colors">
+                          <td className="py-2.5 px-3 sticky left-0 bg-white z-10 border-r border-gray-100">
+                            <div className="font-bold text-gray-900 truncate max-w-[155px]">{staff.name}</div>
+                            <div className="text-[10px] text-gray-500 truncate max-w-[155px]">
+                              {staff.department}
+                              {isCustom && (
+                                <span className="ml-1 text-[#1E824C] font-bold">• 12-10 / 1-11</span>
+                              )}
+                            </div>
+                          </td>
+                          {monthlyMeta.days.map((d) => {
+                            const rec = recordsByEmpAndDate[`${staff.empId}_${d.dateStr}`];
+                            if (rec?.status === 'Present' || rec?.status === 'Late') mPresent++;
+                            if (rec?.status === 'Absent' || rec?.status === 'On Leave') mAbsent++;
+                            mHours += Number(rec?.workingHours || 0);
+
+                            const code =
+                              rec?.status === 'Present'
+                                ? 'P'
+                                : rec?.status === 'Absent'
+                                ? 'A'
+                                : rec?.status === 'Late'
+                                ? 'L'
+                                : rec?.status === 'Half Day'
+                                ? 'H'
+                                : rec?.status === 'On Leave'
+                                ? 'V'
+                                : '·';
+
+                            const cellCls =
+                              rec?.status === 'Present'
+                                ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                : rec?.status === 'Absent'
+                                ? 'bg-red-100 text-red-700 hover:bg-red-200'
+                                : rec?.status === 'Late'
+                                ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                                : rec?.status === 'Half Day'
+                                ? 'bg-orange-100 text-orange-800 hover:bg-orange-200'
+                                : rec?.status === 'On Leave'
+                                ? 'bg-purple-100 text-purple-800 hover:bg-purple-200'
+                                : d.isWeekend
+                                ? 'bg-amber-50/40 text-gray-300 hover:bg-emerald-50 hover:text-emerald-700'
+                                : 'text-gray-300 hover:bg-emerald-50 hover:text-emerald-700';
+
+                            return (
+                              <td
+                                key={d.dateStr}
+                                className={`p-0.5 text-center ${d.isToday ? 'bg-emerald-50/60' : ''}`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditModal(staff, rec || null, d.dateStr)}
+                                  className={`w-6 h-6 rounded-md text-[10px] font-black transition-all ${cellCls}`}
+                                  title={
+                                    rec
+                                      ? `${staff.name} (${d.dateStr}): ${rec.status}${
+                                          rec.checkIn
+                                            ? ` • ${formatTime12h(rec.checkIn)} - ${formatTime12h(rec.checkOut)}`
+                                            : ''
+                                        }`
+                                      : `Mark ${staff.name} for ${d.dateStr}`
+                                  }
+                                >
+                                  {code}
+                                </button>
+                              </td>
+                            );
+                          })}
+                          <td className="py-2 px-2 text-center font-black text-emerald-700 bg-emerald-50/40">
+                            {mPresent}
+                          </td>
+                          <td className="py-2 px-2 text-center font-black text-red-600 bg-red-50/40">
+                            {mAbsent}
+                          </td>
+                          <td className="py-2 px-2 text-center font-mono font-bold text-gray-800 whitespace-nowrap">
+                            {Number(mHours.toFixed(1))}h
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={monthlyMeta.days.length + 4} className="py-10 text-center text-gray-400">
+                        No staff members match the current filters.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
             </div>
-          )}
+          </div>
         </div>
       )}
 

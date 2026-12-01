@@ -18,6 +18,56 @@ const InventoryContext = createContext();
 
 export const useInventory = () => useContext(InventoryContext);
 
+const CUSTOM_TIMING_STAFF = ['mojium', 'mojim', 'phaila', 'lala', 'sofia', 'sofiya'];
+const AUTO_RECORD_START_DATE = '2026-12-01';
+const AUTO_RECORD_TRACKER_KEY = 'gpr_auto_recorded_emp_by_date';
+
+export const isWeekendDate = (dateStr) => {
+  if (!dateStr) return false;
+  const d = new Date(`${dateStr}T00:00:00`);
+  const day = d.getDay();
+  return day === 0 || day === 6;
+};
+
+export const getStaffScheduleForDate = (staff, dateStr) => {
+  const nameLower = (staff?.name || '').toLowerCase();
+  const isCustomStaff = CUSTOM_TIMING_STAFF.some((key) => nameLower.includes(key));
+
+  if (isCustomStaff) {
+    const weekend = isWeekendDate(dateStr);
+    if (weekend) {
+      return {
+        isCustom: true,
+        shift: 'Weekend (01:00 PM - 11:00 PM)',
+        checkIn: '13:00',
+        checkOut: '23:00',
+        workingHours: 10.0,
+        label: '1 PM - 11 PM (Weekend)'
+      };
+    }
+    return {
+      isCustom: true,
+      shift: 'Weekday (12:00 PM - 10:00 PM)',
+      checkIn: '12:00',
+      checkOut: '22:00',
+      workingHours: 10.0,
+      label: '12 PM - 10 PM (Weekday)'
+    };
+  }
+
+  const shiftStr = staff?.defaultShift || 'General (09:00 - 18:00)';
+  if (shiftStr.includes('07:00')) {
+    return { isCustom: false, shift: shiftStr, checkIn: '07:00', checkOut: '16:00', workingHours: 9.0, label: shiftStr };
+  }
+  if (shiftStr.includes('14:00')) {
+    return { isCustom: false, shift: shiftStr, checkIn: '14:00', checkOut: '23:00', workingHours: 9.0, label: shiftStr };
+  }
+  if (shiftStr.includes('22:00')) {
+    return { isCustom: false, shift: shiftStr, checkIn: '22:00', checkOut: '06:00', workingHours: 8.0, label: shiftStr };
+  }
+  return { isCustom: false, shift: shiftStr, checkIn: '09:00', checkOut: '18:00', workingHours: 9.0, label: shiftStr };
+};
+
 const DATA_STORAGE_KEYS = [
   'gpr_inventory_items',
   'gpr_suppliers',
@@ -997,23 +1047,80 @@ export const InventoryProvider = ({ children }) => {
   const batchMarkAttendance = (date, status, shift = '') => {
     setAttendanceRecords((prev) => {
       const remaining = prev.filter((r) => r.date !== date);
-      const newRecords = staffList.map((staff, idx) => ({
-        id: Date.now() + idx,
-        empId: staff.empId,
-        staffName: staff.name,
-        department: staff.department,
-        date: date,
-        status: status,
-        shift: shift || staff.defaultShift || 'General (09:00 - 18:00)',
-        checkIn: status === 'Present' ? '09:00' : '',
-        checkOut: status === 'Present' ? '18:00' : '',
-        workingHours: status === 'Present' ? 9.0 : status === 'Half Day' ? 4.5 : 0.0,
-        overtimeHours: 0.0,
-        notes: `Quick marked as ${status}`
-      }));
+      const newRecords = staffList.map((staff, idx) => {
+        const sched = getStaffScheduleForDate(staff, date);
+        return {
+          id: Date.now() + idx,
+          empId: staff.empId,
+          staffName: staff.name,
+          department: staff.department,
+          date: date,
+          status: status,
+          shift: shift || sched.shift,
+          checkIn: status === 'Present' ? sched.checkIn : '',
+          checkOut: status === 'Present' ? sched.checkOut : '',
+          workingHours: status === 'Present' ? sched.workingHours : status === 'Half Day' ? 4.5 : 0.0,
+          overtimeHours: 0.0,
+          notes: `Quick marked as ${status}`
+        };
+      });
       return [...newRecords, ...remaining];
     });
   };
+
+  // Automatically record daily attendance from today onwards for active staff
+  useEffect(() => {
+    const today = getTodayDateStr();
+    if (today < AUTO_RECORD_START_DATE) return;
+    const activeStaff = staffList.filter((s) => s.status === 'Active');
+    if (activeStaff.length === 0) return;
+
+    let tracker = {};
+    try {
+      const saved = localStorage.getItem(AUTO_RECORD_TRACKER_KEY);
+      tracker = saved ? JSON.parse(saved) : {};
+    } catch {
+      tracker = {};
+    }
+
+    const recordedForToday = new Set(tracker[today] || []);
+    const existingTodayEmpIds = new Set(
+      attendanceRecords.filter((r) => r.date === today).map((r) => r.empId)
+    );
+
+    const newEntries = [];
+    activeStaff.forEach((staff, idx) => {
+      if (!existingTodayEmpIds.has(staff.empId) && !recordedForToday.has(staff.empId)) {
+        const sched = getStaffScheduleForDate(staff, today);
+        newEntries.push({
+          id: Date.now() + idx + Math.floor(Math.random() * 1000),
+          empId: staff.empId,
+          staffName: staff.name,
+          department: staff.department,
+          date: today,
+          status: 'Present',
+          shift: sched.shift,
+          checkIn: sched.checkIn,
+          checkOut: sched.checkOut,
+          breakMinutes: 0,
+          breakStart: '',
+          breakEnd: '',
+          workingHours: sched.workingHours,
+          overtimeHours: 0.0,
+          notes: sched.isCustom
+            ? 'Auto-recorded (Saved weekday/weekend timing)'
+            : 'Auto-recorded daily attendance'
+        });
+        recordedForToday.add(staff.empId);
+      }
+    });
+
+    if (newEntries.length > 0) {
+      tracker[today] = Array.from(recordedForToday);
+      localStorage.setItem(AUTO_RECORD_TRACKER_KEY, JSON.stringify(tracker));
+      setAttendanceRecords((prev) => [...newEntries, ...prev]);
+    }
+  }, [staffList, attendanceRecords]);
 
   const addStaffMember = (newStaff) => {
     const nextId = staffList.length > 0 ? Math.max(...staffList.map((s) => s.id)) + 1 : 1;

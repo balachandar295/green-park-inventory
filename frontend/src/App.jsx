@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { InventoryProvider } from './context/InventoryContext';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
@@ -14,7 +14,6 @@ import Settings from './components/Settings';
 import BillScanner from './components/BillScanner';
 import StockPriceTracker from './components/StockPriceTracker';
 import Attendance from './components/Attendance';
-import SecurityLock, { getSecurityConfig, logSecurityEvent } from './components/SecurityLock';
 
 const MainLayout = () => {
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -24,60 +23,6 @@ const MainLayout = () => {
   // Quick modals triggers
   const [openStockInModal, setOpenStockInModal] = useState(false);
   const [openStockOutModal, setOpenStockOutModal] = useState(false);
-
-  // Frontend Security Lock State
-  const [securityConfig, setSecurityConfig] = useState(() => getSecurityConfig());
-  const [isLocked, setIsLocked] = useState(() => {
-    const cfg = getSecurityConfig();
-    if (!cfg.pinEnabled) return false;
-    return sessionStorage.getItem('gpr_unlocked') !== 'true';
-  });
-
-  const handleLockApp = useCallback(() => {
-    sessionStorage.removeItem('gpr_unlocked');
-    setIsLocked(true);
-    logSecurityEvent('Screen locked manually', 'info');
-  }, []);
-
-  const handleUnlockApp = useCallback(() => {
-    sessionStorage.setItem('gpr_unlocked', 'true');
-    setIsLocked(false);
-  }, []);
-
-  // Listen for security settings updates from Settings page
-  useEffect(() => {
-    const refreshConfig = () => setSecurityConfig(getSecurityConfig());
-    window.addEventListener('gpr_security_updated', refreshConfig);
-    return () => window.removeEventListener('gpr_security_updated', refreshConfig);
-  }, []);
-
-  // Auto-lock on inactivity timer
-  useEffect(() => {
-    if (isLocked || !securityConfig.pinEnabled || !securityConfig.autoLockMinutes) return;
-
-    const timeoutMs = securityConfig.autoLockMinutes * 60 * 1000;
-    let timer = setTimeout(() => {
-      sessionStorage.removeItem('gpr_unlocked');
-      setIsLocked(true);
-      logSecurityEvent(`Auto-locked after ${securityConfig.autoLockMinutes}m inactivity`, 'info');
-    }, timeoutMs);
-
-    const resetTimer = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        sessionStorage.removeItem('gpr_unlocked');
-        setIsLocked(true);
-        logSecurityEvent(`Auto-locked after ${securityConfig.autoLockMinutes}m inactivity`, 'info');
-      }, timeoutMs);
-    };
-
-    const events = ['mousedown', 'keydown', 'touchstart', 'scroll'];
-    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
-    return () => {
-      clearTimeout(timer);
-      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
-    };
-  }, [isLocked, securityConfig.pinEnabled, securityConfig.autoLockMinutes]);
 
   const renderActiveModule = () => {
     switch (activeTab) {
@@ -138,7 +83,7 @@ const MainLayout = () => {
           />
         );
       case 'settings':
-        return <Settings onLockApp={handleLockApp} />;
+        return <Settings />;
       case 'bill-scanner':
         return <BillScanner />;
       case 'stock-prices':
@@ -152,7 +97,6 @@ const MainLayout = () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#F1FBF4] via-[#F6FCF8] to-[#E6F8EC] flex overflow-x-hidden">
-      {isLocked && <SecurityLock onUnlock={handleUnlockApp} />}
       {/* Sidebar Navigation */}
       <Sidebar
         activeTab={activeTab}
@@ -172,7 +116,6 @@ const MainLayout = () => {
         <Header
           activeTab={activeTab}
           setActiveTab={setActiveTab}
-          onLockApp={handleLockApp}
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
           onOpenStockIn={() => {
             setActiveTab('stock-in');
