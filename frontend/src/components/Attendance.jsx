@@ -193,8 +193,12 @@ const Attendance = () => {
   // Active view tab: 'daily' | 'history' | 'staff'
   const [activeTab, setActiveTab] = useState('daily');
 
-  // Selected date synced with global calendar date (YYYY-MM-DD)
-  const getTodayStr = () => new Date().toISOString().split('T')[0];
+  // Selected date synced with global calendar date (local YYYY-MM-DD)
+  const getTodayStr = () => {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  };
   const selectedDate = selectedCalendarDate || getTodayStr();
   const setSelectedDate = (date) => setSelectedCalendarDate(date);
 
@@ -1772,7 +1776,7 @@ const Attendance = () => {
               </button>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-[#1E824C] border border-emerald-200 text-[11px] font-bold">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                Auto-Recorded Daily (Today Onwards)
+                Auto-Refreshes Daily at 12:00 AM
               </span>
             </div>
 

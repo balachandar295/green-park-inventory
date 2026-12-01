@@ -165,13 +165,51 @@ export const InventoryProvider = ({ children }) => {
 
   const [attendanceRecords, setAttendanceRecords] = useState(() => {
     const saved = localStorage.getItem('gpr_attendance');
-    return saved ? JSON.parse(saved) : INITIAL_ATTENDANCE;
+    if (!saved) return INITIAL_ATTENDANCE;
+    try {
+      const parsed = JSON.parse(saved);
+      // Remove only the unwanted auto-generated Present dummy rows while keeping all user-marked records intact
+      return parsed.filter(
+        (r) =>
+          r.notes !== 'Auto-recorded daily attendance' &&
+          r.notes !== 'Auto-recorded (Saved weekday/weekend timing)'
+      );
+    } catch {
+      return INITIAL_ATTENDANCE;
+    }
   });
 
-  // Shared calendar selected date (YYYY-MM-DD) for Header calendar & Attendance sync
-  const [selectedCalendarDate, setSelectedCalendarDate] = useState(() => {
-    return new Date().toISOString().split('T')[0];
-  });
+  const getLocalTodayStr = () => {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  };
+
+  // Shared calendar selected date (local YYYY-MM-DD) for Header calendar & Attendance sync
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState(() => getLocalTodayStr());
+
+  // Automatically refresh selected date at 12:00 AM (midnight) so daily attendance resets to fresh unmarked state
+  useEffect(() => {
+    let lastKnownToday = getLocalTodayStr();
+
+    const checkMidnightRollover = () => {
+      const currentToday = getLocalTodayStr();
+      if (currentToday !== lastKnownToday) {
+        lastKnownToday = currentToday;
+        setSelectedCalendarDate(currentToday);
+      }
+    };
+
+    const intervalId = setInterval(checkMidnightRollover, 30000);
+    window.addEventListener('focus', checkMidnightRollover);
+    document.addEventListener('visibilitychange', checkMidnightRollover);
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', checkMidnightRollover);
+      document.removeEventListener('visibilitychange', checkMidnightRollover);
+    };
+  }, []);
 
   // Persist to localStorage on change
   useEffect(() => {
@@ -1067,60 +1105,6 @@ export const InventoryProvider = ({ children }) => {
       return [...newRecords, ...remaining];
     });
   };
-
-  // Automatically record daily attendance from today onwards for active staff
-  useEffect(() => {
-    const today = getTodayDateStr();
-    if (today < AUTO_RECORD_START_DATE) return;
-    const activeStaff = staffList.filter((s) => s.status === 'Active');
-    if (activeStaff.length === 0) return;
-
-    let tracker = {};
-    try {
-      const saved = localStorage.getItem(AUTO_RECORD_TRACKER_KEY);
-      tracker = saved ? JSON.parse(saved) : {};
-    } catch {
-      tracker = {};
-    }
-
-    const recordedForToday = new Set(tracker[today] || []);
-    const existingTodayEmpIds = new Set(
-      attendanceRecords.filter((r) => r.date === today).map((r) => r.empId)
-    );
-
-    const newEntries = [];
-    activeStaff.forEach((staff, idx) => {
-      if (!existingTodayEmpIds.has(staff.empId) && !recordedForToday.has(staff.empId)) {
-        const sched = getStaffScheduleForDate(staff, today);
-        newEntries.push({
-          id: Date.now() + idx + Math.floor(Math.random() * 1000),
-          empId: staff.empId,
-          staffName: staff.name,
-          department: staff.department,
-          date: today,
-          status: 'Present',
-          shift: sched.shift,
-          checkIn: sched.checkIn,
-          checkOut: sched.checkOut,
-          breakMinutes: 0,
-          breakStart: '',
-          breakEnd: '',
-          workingHours: sched.workingHours,
-          overtimeHours: 0.0,
-          notes: sched.isCustom
-            ? 'Auto-recorded (Saved weekday/weekend timing)'
-            : 'Auto-recorded daily attendance'
-        });
-        recordedForToday.add(staff.empId);
-      }
-    });
-
-    if (newEntries.length > 0) {
-      tracker[today] = Array.from(recordedForToday);
-      localStorage.setItem(AUTO_RECORD_TRACKER_KEY, JSON.stringify(tracker));
-      setAttendanceRecords((prev) => [...newEntries, ...prev]);
-    }
-  }, [staffList, attendanceRecords]);
 
   const addStaffMember = (newStaff) => {
     const nextId = staffList.length > 0 ? Math.max(...staffList.map((s) => s.id)) + 1 : 1;
